@@ -10,6 +10,7 @@ import {
   SearchIcon,
   FileTextIcon,
   FolderOpenIcon,
+  ImageDownIcon,
   Loader2Icon,
   MailPlusIcon,
   PlusIcon,
@@ -52,6 +53,7 @@ import { NouvelleCampagne } from "@/NouvelleCampagne"
 import { SigneDeVie } from "@/SigneDeVie"
 import { Parametres } from "@/Parametres"
 import { dateCourte, lireNomCampagne } from "@/lib/campagne"
+import { exporterSynthese } from "@/lib/synthese"
 import {
   chargerFichiers,
   chargerVersion,
@@ -704,6 +706,19 @@ function VueCampagne(props: {
     return { n, texte, aCreer, brouillons, envoyes, prevus, enAttente, raison }
   })
 
+  const [export_, setExport] = useState(false)
+  async function exporter() {
+    setExport(true)
+    try {
+      const r = await exporterSynthese(campagne, suivi.GenereLe)
+      toast.success(`Synthèse enregistrée dans Téléchargements (${r.fichier})${r.copie ? " et copiée : colle-la dans un mail ou Teams" : ""}.`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setExport(false)
+    }
+  }
+
   const [recherche, setRecherche] = useState("")
   const terme = recherche.trim().toLowerCase()
   const visibles = contacts.filter(
@@ -733,6 +748,9 @@ function VueCampagne(props: {
           <DerniereActualisation genereLe={suivi.GenereLe} chargement={chargement} />
           <Button variant="outline" onClick={apresEnregistrement} disabled={chargement} title="Relit Outlook, contacts.csv et les textes">
             <RefreshCwIcon className={cn(chargement && "animate-spin")} /> Actualiser
+          </Button>
+          <Button variant="outline" onClick={exporter} disabled={export_} title="Image PNG de la campagne (chiffres clés, étapes, contacts) : téléchargée et copiée, à coller dans un mail ou Teams">
+            {export_ ? <Loader2Icon className="animate-spin" /> : <ImageDownIcon />} Synthèse
           </Button>
           <Button variant="outline" onClick={props.onOuvrirDossier}><FolderOpenIcon /> Dossier</Button>
         </div>

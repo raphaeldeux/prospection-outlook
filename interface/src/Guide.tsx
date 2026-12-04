@@ -441,6 +441,11 @@ export function Guide() {
               L'heure de la dernière lecture d'Outlook est affichée à côté de <strong>Actualiser</strong> ; elle passe en orange
               au-delà de 4 heures. Actualise après avoir envoyé des mails.
             </p>
+            <p>
+              Le bouton <strong>Synthèse</strong> crée une image PNG de la campagne : chiffres clés (contactés, réponses, RDV),
+              mails envoyés par étape, où en sont les contacts et la liste des contacts. Elle est enregistrée dans
+              Téléchargements et copiée : colle-la directement dans un mail ou dans Teams. Actualise avant, pour qu'elle soit à jour.
+            </p>
           </Section>
 
           <Section id="brouillons" titre="Créer et envoyer les brouillons">
@@ -506,7 +511,7 @@ export function Guide() {
               </li>
               <li>
                 Choisis l'<strong>issue</strong> : RDV obtenu, intéressé à suivre, à recontacter plus tard, pas intéressé,
-                mauvais interlocuteur ou traité.
+                mauvais interlocuteur, parti à la retraite, mauvais e-mail ou traité.
               </li>
             </ol>
             <p>

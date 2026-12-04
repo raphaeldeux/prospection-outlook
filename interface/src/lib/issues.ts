@@ -6,6 +6,8 @@ export const issues = {
   plus_tard: { libelle: "À recontacter plus tard", classe: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200" },
   pas_interesse: { libelle: "Pas intéressé", classe: "bg-muted text-muted-foreground" },
   mauvais_contact: { libelle: "Mauvais interlocuteur", classe: "bg-muted text-muted-foreground" },
+  retraite: { libelle: "Parti à la retraite", classe: "bg-muted text-muted-foreground" },
+  mauvais_email: { libelle: "Mauvais e-mail", classe: "bg-muted text-muted-foreground" },
   traite: { libelle: "Traité", classe: "bg-muted text-muted-foreground" },
 } as const
 
