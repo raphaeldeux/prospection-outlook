@@ -151,9 +151,12 @@ export async function chargerFichiers(campagne: string): Promise<Fichiers> {
   return { colonnes: tableau(f.colonnes), contacts: tableau(f.contacts), textes: tableau(f.textes), personnalises: tableau(f.personnalises), objets: f.objets ? tableau(f.objets) : null }
 }
 
-export async function enregistrerContacts(campagne: string, colonnes: string[], contacts: LigneContact[]) {
+/** Adresse e-mail corrigée sur un contact : ses textes personnalisés et son issue la suivent */
+export type Renommage = { ancien: string; nouveau: string }
+
+export async function enregistrerContacts(campagne: string, colonnes: string[], contacts: LigneContact[], renommages: Renommage[] = []) {
   return lire<{ ok: boolean; nb: number }>(
-    await fetch("/api/contacts", { method: "PUT", headers: entetes, body: JSON.stringify({ campagne, colonnes, contacts }) }),
+    await fetch("/api/contacts", { method: "PUT", headers: entetes, body: JSON.stringify({ campagne, colonnes, contacts, renommages }) }),
   )
 }
 

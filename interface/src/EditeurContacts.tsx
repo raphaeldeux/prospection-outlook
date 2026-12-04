@@ -15,7 +15,31 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { ImportContacts } from "@/ImportContacts"
 import { NouveauContact } from "@/NouveauContact"
-import { enregistrerContacts, type LigneContact } from "@/lib/api"
+import { enregistrerContacts, type LigneContact, type Renommage } from "@/lib/api"
+
+const cle = (s: string | undefined) => (s ?? "").trim().toLowerCase()
+
+/**
+ * Adresses e-mail corrigées depuis le dernier enregistrement (même ligne, même nom, autre adresse) : les textes
+ * personnalisés et l'issue du contact sont rangés par adresse, le serveur les fait suivre. Sans ça, corriger une
+ * adresse faisait perdre ses textes au contact (son Mail1 partait alors avec le texte commun).
+ * Prudent : l'ancienne adresse ne doit plus figurer dans la liste, ni la nouvelle dans l'ancienne (une ligne
+ * supprimée décale les suivantes, ce ne sont pas des corrections).
+ */
+function adressesCorrigees(originales: LigneContact[], liste: LigneContact[]): Renommage[] {
+  const avant = new Set(originales.map((o) => cle(o.Email)).filter(Boolean))
+  const apres = new Set(liste.map((l) => cle(l.Email)).filter(Boolean))
+  const r: Renommage[] = []
+  liste.forEach((l, i) => {
+    const o = originales[i]
+    const ancien = cle(o?.Email)
+    const nouveau = cle(l.Email)
+    if (!o || !ancien || !nouveau || ancien === nouveau) return
+    if (cle(o.Nom) !== cle(l.Nom) || apres.has(ancien) || avant.has(nouveau)) return
+    r.push({ ancien, nouveau })
+  })
+  return r
+}
 import { estColonneObjet, estEmailValide, objetDeCampagne } from "@/lib/apercu"
 import { normaliserCivilite } from "@/lib/import"
 import { cn } from "@/lib/utils"
@@ -199,7 +223,7 @@ export function EditeurContacts(props: {
     setConfirmerRisques(false)
     setSauvegarde(true)
     try {
-      const r = await enregistrerContacts(props.campagne, colonnes, liste)
+      const r = await enregistrerContacts(props.campagne, colonnes, liste, adressesCorrigees(JSON.parse(reference), liste))
       const propres = liste.filter((l) => Object.values(l).some((v) => v.trim()))
       setLignes(propres)
       setReference(JSON.stringify(propres))

@@ -387,6 +387,32 @@ try {
                     }
                     Write-FichierCampagne -Chemin (Join-Path $dossier "contacts.csv") -Contenu (($lignes -join "`r`n") + "`r`n")
                     Write-Host "$(Get-Date -Format HH:mm:ss) Contacts enregistres - $($corps.campagne) ($($lignes.Count - 1) ligne(s))"
+                    # Adresses corrigees (detectees par l'interface) : textes personnalises et issue sont ranges par adresse,
+                    # ils suivent le contact. Sans ca, le contact perdait ses textes (Mail1 cree avec le texte commun).
+                    $renommages = @(@($corps.renommages) | Where-Object { $_ } | ForEach-Object {
+                        [pscustomobject]@{ Ancien = ([string]$_.ancien).Trim().ToLower(); Nouveau = ([string]$_.nouveau).Trim().ToLower() }
+                    } | Where-Object { $_.Ancien -and $_.Nouveau -and $_.Ancien -ne $_.Nouveau })
+                    if ($renommages.Count) {
+                        try {
+                            $perso = Read-TextesPersonnalises $dossier
+                            $nb = 0
+                            foreach ($r in $renommages) {
+                                if ($perso.Contains($r.Ancien) -and -not $perso.Contains($r.Nouveau)) { $perso[$r.Nouveau] = $perso[$r.Ancien]; $perso.Remove($r.Ancien); $nb++ }
+                            }
+                            if ($nb) { Write-FichierCampagne -Chemin (Join-Path $dossier "Textes\personnalises.json") -Contenu ([pscustomobject]$perso | ConvertTo-Json -Depth 4) }
+                            $fi = Join-Path $dossier "issues.json"
+                            if (Test-Path $fi) {
+                                $issues = [ordered]@{}
+                                (Get-Content $fi -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $issues[$_.Name.Trim().ToLower()] = $_.Value }
+                                $nbI = 0
+                                foreach ($r in $renommages) {
+                                    if ($issues.Contains($r.Ancien) -and -not $issues.Contains($r.Nouveau)) { $issues[$r.Nouveau] = $issues[$r.Ancien]; $issues.Remove($r.Ancien); $nbI++ }
+                                }
+                                if ($nbI) { Write-FichierCampagne -Chemin $fi -Contenu ([pscustomobject]$issues | ConvertTo-Json -Depth 4) }
+                            }
+                            foreach ($r in $renommages) { Write-Host "$(Get-Date -Format HH:mm:ss) Adresse corrigee : $($r.Ancien) -> $($r.Nouveau) (textes et issue suivent)" }
+                        } catch { Write-Host "Textes personnalises non deplaces : $($_.Exception.Message)" -ForegroundColor Yellow }
+                    }
                     Send-Json $ctx 200 @{ ok = $true; nb = $lignes.Count - 1 }
                     continue
                 }
