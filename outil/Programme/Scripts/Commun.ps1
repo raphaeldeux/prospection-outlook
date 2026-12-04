@@ -177,18 +177,32 @@ function Get-SujetsEtapes {
     return @($null) + @(1..4 | ForEach-Object { Resolve-Variables -Texte $Contact."Sujet$_" -Contact $Contact })
 }
 
+function ConvertTo-CleObjet {
+    # Objet de mail ramene a une forme comparable : sans accents, sans majuscules, sans caracteres
+    # invisibles (suffixe zero-width ajoute aux objets) et espaces insecables -> espaces. Un accent ou une
+    # majuscule corrige a la main dans Outlook avant l'envoi ("Covea" -> "Covea avec accent", "Sante" -> "sante")
+    # ne doit pas faire perdre le mail au suivi ni aux relances.
+    param([string]$Texte)
+    if (-not $Texte) { return "" }
+    $d = $Texte.Normalize([Text.NormalizationForm]::FormD)
+    $d = [regex]::Replace($d, '[\p{Mn}\u200B-\u200D\u2060\uFEFF]', '')
+    $d = $d.Replace([string][char]0x00A0, ' ').Replace([string][char]0x202F, ' ')
+    return $d.Normalize([Text.NormalizationForm]::FormC).ToLowerInvariant()
+}
+
 function Get-EtapeDuSujet {
     # Renvoie l'etape (1-4) dont l'objet correspond le mieux a l'objet d'un mail (prefixe le plus long), 0 sinon.
     # Le "plus long" evite qu'un Sujet1 qui serait le debut d'un Sujet2 (ou l'inverse) capte les mails
     # de l'autre etape. Comparaison "commence par" : l'objet reel porte un suffixe invisible.
-    # Insensible a la casse : une majuscule changee a la main dans Outlook avant l'envoi ("Sante" -> "sante")
-    # ne doit pas faire perdre le mail (le filtre Outlook, LIKE, l'est deja).
+    # Insensible a la casse et aux accents (cf. ConvertTo-CleObjet).
     param([string]$Sujet, [string[]]$SujetsEtapes)
+    $cle = ConvertTo-CleObjet $Sujet
     $meilleure = 0; $longueur = -1
     for ($n = 1; $n -le 4; $n++) {
         $s = $SujetsEtapes[$n]
         if ([string]::IsNullOrWhiteSpace($s)) { continue }
-        if ($Sujet.StartsWith($s, [StringComparison]::OrdinalIgnoreCase) -and $s.Length -gt $longueur) { $meilleure = $n; $longueur = $s.Length }
+        $cs = ConvertTo-CleObjet $s
+        if ($cle.StartsWith($cs, [StringComparison]::Ordinal) -and $cs.Length -gt $longueur) { $meilleure = $n; $longueur = $cs.Length }
     }
     return $meilleure
 }
@@ -315,25 +329,47 @@ function Get-ReponsesRecues {
 }
 
 function Get-ItemsParObjet {
-    # Renvoie les elements d'un dossier Outlook dont l'objet COMMENCE par l'un des prefixes donnes.
-    # Le filtre est execute par Outlook lui-meme (Restrict + requete DASL), ce qui evite de parcourir
-    # tout le dossier en PowerShell : sur ~1 600 mails envoyes, on passe d'une minute a une seconde.
-    # Les prefixes sont traites par paquets pour garder des requetes de taille raisonnable.
+    # Renvoie les elements d'un dossier Outlook dont l'objet COMMENCE par l'un des prefixes donnes, sans
+    # tenir compte des majuscules ni des accents (cf. ConvertTo-CleObjet). Le filtre d'Outlook (Restrict,
+    # LIKE) ignore la casse mais PAS les accents : un "Covea" corrige en "Covea avec accent" avant l'envoi etait
+    # perdu. On lit donc les objets de tout le dossier d'un coup (Table Outlook + GetArray : ~0,3 s pour
+    # ~2 000 mails, contre une minute en parcourant les elements un par un) et on compare en PowerShell ;
+    # seuls les mails retenus sont ouverts (GetItemFromID).
     param($Folder, [string[]]$Prefixes)
     $resultat = New-Object System.Collections.Generic.List[object]
-    $vus = @{}
-    $uniques = @($Prefixes | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
-    for ($i = 0; $i -lt $uniques.Count; $i += 30) {
-        $paquet = $uniques[$i..([Math]::Min($i + 29, $uniques.Count - 1))]
-        $conditions = foreach ($p in $paquet) {
-            "`"urn:schemas:httpmail:subject`" LIKE '" + ($p -replace "'", "''") + "%'"
-        }
-        foreach ($item in $Folder.Items.Restrict("@SQL=" + ($conditions -join " OR "))) {
-            if ($item.Class -ne 43) { continue }
-            $id = $item.EntryID
-            if ($vus.ContainsKey($id)) { continue }
-            $vus[$id] = $true
-            $resultat.Add($item)
+    $cles = @($Prefixes | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { ConvertTo-CleObjet $_ } |
+        Where-Object { $_ } | Select-Object -Unique)
+    if ($cles.Count -eq 0) { return }
+    # prefixes ranges par leurs $L premiers caracteres : une recherche dans la table par mail, et non
+    # une comparaison avec chacun des centaines d'objets de toutes les campagnes
+    $L = 8
+    $parDebut = @{}
+    $courts = New-Object System.Collections.Generic.List[string]
+    foreach ($c in $cles) {
+        if ($c.Length -lt $L) { $courts.Add($c); continue }
+        $k = $c.Substring(0, $L)
+        if (-not $parDebut.ContainsKey($k)) { $parDebut[$k] = New-Object System.Collections.Generic.List[string] }
+        $parDebut[$k].Add($c)
+    }
+    $table = $Folder.GetTable()
+    $table.Columns.RemoveAll()
+    [void]$table.Columns.Add("EntryID")
+    [void]$table.Columns.Add("Subject")
+    $session = $Folder.Session; $store = $Folder.StoreID
+    while (-not $table.EndOfTable) {
+        $lignes = $table.GetArray(2000)
+        if ($null -eq $lignes) { break }
+        for ($i = 0; $i -lt $lignes.GetLength(0); $i++) {
+            $cle = ConvertTo-CleObjet ([string]$lignes.GetValue($i, 1))
+            if (-not $cle) { continue }
+            $ok = $false
+            if ($cle.Length -ge $L -and $parDebut.ContainsKey($cle.Substring(0, $L))) {
+                foreach ($c in $parDebut[$cle.Substring(0, $L)]) { if ($cle.StartsWith($c, [StringComparison]::Ordinal)) { $ok = $true; break } }
+            }
+            if (-not $ok) { foreach ($c in $courts) { if ($cle.StartsWith($c, [StringComparison]::Ordinal)) { $ok = $true; break } } }
+            if (-not $ok) { continue }
+            try { $item = $session.GetItemFromID([string]$lignes.GetValue($i, 0), $store) } catch { continue }
+            if ($item.Class -eq 43) { $resultat.Add($item) }
         }
     }
     # renvoyes un par un : "return , $liste" passerait la liste comme UN seul objet dans le pipeline
