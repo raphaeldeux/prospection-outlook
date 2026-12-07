@@ -683,7 +683,13 @@ function VueCampagne(props: {
   }, [contacts])
 
   const etapes = [1, 2, 3, 4].map((n) => {
-    const texte = campagne.Textes.find((t) => t.Etape === n)?.Etat ?? "absent"
+    // Le texte commun n'est requis que si un contact qui doit encore recevoir ce mail n'a pas de texte personnalise
+    // pour cette etape (les scripts choisissent le texte contact par contact)
+    const etatCommun = campagne.Textes.find((t) => t.Etape === n)?.Etat ?? "absent"
+    const communUtile = contacts.some(
+      (c) => c.NbEtapes >= n && !c[`Mail${n}` as "Mail1"] && !(c.TextesPerso ?? []).includes(n),
+    )
+    const texte = communUtile ? etatCommun : "pret"
     const aCreer = contacts.filter((c) =>
       n === 1 ? c.Code === "afaire" : c.Code === "relance" && etapeSuivante(c) === n,
     ).length

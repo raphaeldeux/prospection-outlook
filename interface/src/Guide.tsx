@@ -333,7 +333,9 @@ export function Guide() {
               <li>Ta signature est ajoutée automatiquement : ne la recopie pas.</li>
               <li>Les relances citent automatiquement le mail précédent en dessous.</li>
               <li>
-                Tant qu'un texte contient <Code>[A COMPLETER]</Code>, son étape est bloquée.
+                Tant qu'un texte contient <Code>[A COMPLETER]</Code>, son étape est bloquée. Exception : si tous les
+                contacts encore concernés ont un texte personnalisé pour cette étape, le texte commun n'est pas utilisé
+                et n'a pas besoin d'être complété.
               </li>
             </ul>
           </Section>
