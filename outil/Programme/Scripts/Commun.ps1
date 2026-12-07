@@ -242,7 +242,9 @@ function ConvertTo-CleObjet {
     if (-not $Texte) { return "" }
     $d = $Texte.Normalize([Text.NormalizationForm]::FormD)
     $d = [regex]::Replace($d, '[\p{Mn}\u200B-\u200D\u2060\uFEFF]', '')
-    $d = $d.Replace([string][char]0x00A0, ' ').Replace([string][char]0x202F, ' ')
+    # espaces retires : un espace en plus ou en moins ("[BESSE / Wavestone ]" au lieu de "[BESSE / Wavestone]",
+    # double espace), souvent corrige ou herite d'un objet precedent, ne doit pas faire perdre le mail
+    $d = [regex]::Replace($d, '\s+', '')
     return $d.Normalize([Text.NormalizationForm]::FormC).ToLowerInvariant()
 }
 

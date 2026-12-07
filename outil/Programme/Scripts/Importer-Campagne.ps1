@@ -211,11 +211,11 @@ if ($Lister) {
     $liste = @($principaux | Sort-Object Dernier -Descending | ForEach-Object {
         $p = $_
         $c = & $versObjet $p
-        $motsP = & $mots $p.Cle
+        $motsP = & $mots $c.Motif.ToLower()   # objet lisible : la cle n'a plus d'espaces
         $variantes = @($groupes.Values | Where-Object {
             $_.Expediteur -eq $p.Expediteur -and $_.Destinataires.Count -lt 3 -and
             $_.Dernier -ge ([datetime]$p.Premier).Date.AddDays(-1) -and $_.Premier -lt ([datetime]$p.Dernier).Date.AddDays(2) -and
-            @(& $mots $_.Cle | Where-Object { $motsP -contains $_ }).Count -gt 0
+            @(& $mots (& $versObjet $_).Motif.ToLower() | Where-Object { $motsP -contains $_ }).Count -gt 0
         } | Sort-Object Premier | ForEach-Object { & $versObjet $_ })
         $c | Add-Member -NotePropertyName Variantes -NotePropertyValue $variantes
         $c
