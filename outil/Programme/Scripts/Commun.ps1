@@ -54,6 +54,62 @@ function Add-DestinatairesCc {
     return $deja.Count
 }
 
+function Get-ExpediteursAssocies {
+    # Campagne reprise d'un collegue (importee depuis la boite mail, cf. Importer-Campagne.ps1) : adresses des
+    # collegues dont les mails, recus en copie, comptent comme des envois de la campagne (parametres.json,
+    # champ Expediteurs). Leurs mails sont dans la Boite de reception, pas dans les Elements envoyes.
+    param([string]$Dossier)
+    $f = Join-Path $Dossier "parametres.json"
+    if (Test-Path $f) {
+        try { return @(@((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json).Expediteurs) | ForEach-Object { Split-Adresses ([string]$_) } | ForEach-Object { $_.ToLower() }) } catch {}
+    }
+    return @()
+}
+
+function Get-EnvoisAssocies {
+    # Mails envoyes par ces collegues et recus en copie (Boite de reception et sous-dossiers) dont l'objet
+    # commence par l'un des prefixes : ils sont traites comme des mails envoyes de la campagne.
+    param($Namespace, [string[]]$Prefixes, [string[]]$Expediteurs)
+    $exp = @($Expediteurs | Where-Object { $_ } | ForEach-Object { $_.Trim().ToLower() })
+    if ($exp.Count -eq 0) { return }
+    $vus = @{}
+    foreach ($dossier in (Get-DossiersReception $Namespace)) {
+        foreach ($item in (Get-ItemsParObjet -Folder $dossier -Prefixes $Prefixes)) {
+            if ($vus.ContainsKey($item.EntryID)) { continue }
+            $vus[$item.EntryID] = $true
+            if ($exp -contains (Get-AdresseExpediteur $item)) { $item }
+        }
+    }
+}
+
+function Get-HistoriqueImporte {
+    # Dates des mails d'une campagne reprise qui ne sont PAS dans la boite de l'utilisateur (ex. Mail1 envoye
+    # par le collegue sans copie, connu seulement par la citation dans les mails suivants) : fichier
+    # historique.json { "adresse@x.fr": { "1": "2026-11-23T17:51:00", "2": "...", "Reponse": "..." } } ecrit a
+    # l'import ; "Reponse" = le prospect a repondu au collegue (message trouve dans le fil), meme si cette
+    # reponse n'est pas dans la boite de l'utilisateur.
+    # Renvoie @{ adresse = @{ etape (int) = [datetime]; "Reponse" = [datetime] } }.
+    param([string]$Dossier)
+    $resultat = @{}
+    $f = Join-Path $Dossier "historique.json"
+    if (Test-Path $f) {
+        try {
+            $j = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($p in $j.PSObject.Properties) {
+                $etapes = @{}
+                foreach ($e in $p.Value.PSObject.Properties) {
+                    $d = [datetime]::MinValue
+                    if (-not [datetime]::TryParse([string]$e.Value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) { continue }
+                    if ($e.Name -eq "Reponse") { $etapes["Reponse"] = $d }
+                    elseif ($e.Name -match '^[1-4]$') { $etapes[[int]$e.Name] = $d }
+                }
+                if ($etapes.Count) { $resultat[$p.Name.Trim().ToLower()] = $etapes }
+            }
+        } catch {}
+    }
+    return $resultat
+}
+
 function Get-Issues {
     # Issue renseignee par le commercial pour chaque contact (RDV obtenu, pas interesse...), fichier
     # issues.json du dossier de campagne : { "adresse@x.fr": { "Issue": "rdv", "Note": "...", "Le": "jj/mm/aaaa" } }.

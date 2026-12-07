@@ -17,6 +17,7 @@ const plan = [
     partie: "Préparer une campagne",
     sections: [
       { id: "campagne", titre: "Créer une campagne" },
+      { id: "reprise", titre: "Reprendre la campagne d'un collègue" },
       { id: "objets", titre: "Les objets des mails" },
       { id: "contacts", titre: "Ajouter des contacts" },
       { id: "textes", titre: "Rédiger les mails" },
@@ -229,6 +230,39 @@ export function Guide() {
               Pour <strong>renommer</strong> une campagne (titre, mois ou année), clique sur le crayon à côté de son titre. Les
               contacts, les textes et le suivi des mails déjà envoyés sont conservés.
             </p>
+          </Section>
+
+          <Section id="reprise" titre="Reprendre la campagne d'un collègue">
+            <p>
+              Un collègue a envoyé les premiers mails et tu étais <strong>en copie</strong> : tu peux poursuivre la séquence depuis
+              ta boîte. Dans <strong>Nouvelle campagne</strong>, clique sur <strong>Reprendre une campagne reçue en copie…</strong>.
+              L'outil liste les vagues de mails de tes collègues reçues ces 6 derniers mois (même objet, un prospect par mail, au
+              moins 3 prospects). Choisis la campagne, coche si besoin ses variantes (version anglaise…), vérifie le titre, puis
+              clique sur <strong>Reprendre</strong>.
+            </p>
+            <ul className="list-disc space-y-1.5 pl-5">
+              <li>
+                Pour chaque prospect, l'historique est reconstitué à partir des mails <strong>cités dans le fil</strong> : les
+                mails déjà envoyés apparaissent dans le suivi avec leur date, même ceux où tu n'étais pas en copie.
+              </li>
+              <li>
+                Civilité, nom et entreprise sont repris de la formule d'appel et de l'objet (« [ENTREPRISE / Wavestone] … ») :
+                vérifie-les dans l'onglet Contacts.
+              </li>
+              <li>
+                Si un prospect a <strong>répondu</strong> au collègue (réponse visible dans le fil), il est marqué « A répondu »
+                et ne sera pas relancé.
+              </li>
+              <li>
+                Les textes et objets déjà envoyés sont repris pour référence. Rédige l'objet et le texte des étapes suivantes
+                dans l'onglet Textes.
+              </li>
+              <li>
+                Tes relances <strong>répondent au dernier mail du collègue</strong> (le prospect garde un seul fil), et le
+                collègue est mis en copie (réglable dans « En copie (CC) des mails »). Ses mails doivent rester dans ta boîte
+                de réception ou un de ses sous-dossiers.
+              </li>
+            </ul>
           </Section>
 
           <Section id="objets" titre="Les objets des mails">

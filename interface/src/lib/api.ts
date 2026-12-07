@@ -174,6 +174,35 @@ export async function creerCampagne(nom: string) {
 }
 
 
+/** Vague de mails d'un collègue reçue en copie (même objet, un prospect par mail) : campagne à reprendre */
+export type CampagneRecue = {
+  Expediteur: string
+  NomExpediteur: string
+  /** Clé de l'objet commun (minuscules, sans accents), transmise telle quelle à l'import */
+  Cle: string
+  /** Objet commun lisible, sans « RE: » ni « [Entreprise / …] » */
+  Motif: string
+  Exemple: string
+  NbContacts: number
+  /** Dates de réception (aaaa-mm-jj) du premier et du dernier mail reçu */
+  Premier: string
+  Dernier: string
+  /** Petits groupes du même collègue, mêmes jours, objet proche (ex. version anglaise) */
+  Variantes?: CampagneRecue[]
+}
+
+export async function chargerCampagnesRecues(): Promise<CampagneRecue[]> {
+  const r = await lire<{ Campagnes: CampagneRecue[] | CampagneRecue | null }>(await fetch("/api/reprise", { headers: entetes }))
+  return tableau(r.Campagnes).map((c) => ({ ...c, Variantes: tableau(c.Variantes) }))
+}
+
+/** Crée une campagne à partir des mails d'un collègue reçus en copie (un ou plusieurs objets) */
+export async function reprendreCampagne(nom: string, expediteur: string, motifs: string[]) {
+  return lire<{ ok: boolean; nom: string; journal: string }>(
+    await fetch("/api/reprise", { method: "POST", headers: entetes, body: JSON.stringify({ nom, expediteur, motifs }) }),
+  )
+}
+
 /** Renomme une campagne (dossier "AAAA-MM Titre") */
 export async function renommerCampagne(campagne: string, nom: string) {
   return lire<{ ok: boolean; nom: string }>(

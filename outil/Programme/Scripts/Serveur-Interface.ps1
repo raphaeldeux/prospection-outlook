@@ -19,6 +19,8 @@
 #   POST /api/campagnes/renommer -> renomme le dossier d'une campagne (mois, annee, titre)
 #   POST /api/contacts/deplacer  -> deplace des contacts d'une campagne a une autre
 #   GET  /api/bibliotheque -> Bibliotheque.ps1 : exemples de mails envoyes, par campagne et etape (lecture seule)
+#   GET  /api/reprise   -> Importer-Campagne.ps1 -Lister : campagnes de collegues recues en copie (lecture seule)
+#   POST /api/reprise   -> Importer-Campagne.ps1 : cree une campagne a partir de ces mails, pour la poursuivre
 #
 # Securite : ecoute uniquement sur localhost, et chaque appel /api doit porter l'en-tete
 # X-Prospection (un site web externe ne peut pas l'ajouter sans autorisation CORS, qu'on ne donne pas).
@@ -602,6 +604,42 @@ try {
                     [IO.File]::WriteAllText($csv, "$entete`r`n", (New-Object System.Text.UTF8Encoding $true))
                     Write-Host "$(Get-Date -Format HH:mm:ss) Nouvelle campagne creee : $nom"
                     Send-Json $ctx 200 @{ ok = $true; nom = $nom }
+                    continue
+                }
+
+                if ($chemin -eq "/api/reprise" -and $req.HttpMethod -eq "GET") {
+                    # Campagnes de collegues reperees dans la boite (mails recus en copie) : Importer-Campagne.ps1 -Lister
+                    Write-Host "$(Get-Date -Format HH:mm:ss) Recherche des campagnes recues en copie..."
+                    $tmp = [IO.Path]::Combine($env:TEMP, "prospection-reprise-$([guid]::NewGuid().ToString('N')).json")
+                    $res = Invoke-ScriptEnfant "& $(Q (Join-Path $scripts 'Importer-Campagne.ps1')) -Lister -JsonPath $(Q $tmp)"
+                    if ($res.Code -eq 0 -and (Test-Path $tmp)) {
+                        Send-Json $ctx 200 ([IO.File]::ReadAllText($tmp, $utf8)) -Brut
+                    } else {
+                        Send-Json $ctx 500 @{ erreur = "Lecture de la boite mail impossible : $(($res.Journal -replace '^(?s).*ERREUR : ', '').Trim())" }
+                    }
+                    Remove-Item $tmp -ErrorAction SilentlyContinue
+                    continue
+                }
+
+                if ($chemin -eq "/api/reprise" -and $req.HttpMethod -eq "POST") {
+                    # Cree une campagne a partir des mails d'un collegue recus en copie (Importer-Campagne.ps1)
+                    $corps = Read-Corps $req
+                    $nom = ([string]$corps.nom).Trim()
+                    $expediteur = ([string]$corps.expediteur).Trim().ToLower()
+                    $motifs = @(@($corps.motifs) | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() })
+                    if (-not $nom -or $nom.StartsWith("_") -or $nom -match '[\\/:*?"<>|]' -or $nom -like '.*') {
+                        Send-Json $ctx 400 @{ erreur = "Nom invalide (caracteres interdits : \ / : * ? `" < > |)." }; continue
+                    }
+                    if ($expediteur -notmatch '^[^@\s'']+@[^@\s'']+$' -or $motifs.Count -eq 0) { Send-Json $ctx 400 @{ erreur = "Campagne a reprendre invalide." }; continue }
+                    $dest = Join-Path $campagnes $nom
+                    if (Test-Path $dest) { Send-Json $ctx 409 @{ erreur = "Une campagne porte deja ce nom." }; continue }
+                    Write-Host "$(Get-Date -Format HH:mm:ss) Reprise d'une campagne de $expediteur -> $nom..."
+                    $listeMotifs = "@(" + (($motifs | ForEach-Object { Q $_ }) -join ",") + ")"
+                    $res = Invoke-ScriptEnfant ("& $(Q (Join-Path $scripts 'Importer-Campagne.ps1')) -Expediteur $(Q $expediteur) -Motif $listeMotifs " +
+                        "-Dossier $(Q $dest) -Modele $(Q (Join-Path $programme 'Modele campagne'))")
+                    Write-Host $res.Journal
+                    if ($res.Code -eq 0 -and (Test-Path $dest)) { Send-Json $ctx 200 @{ ok = $true; nom = $nom; journal = $res.Journal } }
+                    else { Send-Json $ctx 500 @{ erreur = (($res.Journal -split "`n" | Where-Object { $_ -match '^ERREUR : ' } | Select-Object -Last 1) -replace '^ERREUR : ', '').Trim(); journal = $res.Journal } }
                     continue
                 }
 

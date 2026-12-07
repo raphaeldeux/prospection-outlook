@@ -5,7 +5,8 @@
 #
 # Les dates sont retrouvees dans Outlook (comme Build-Relance.ps1) :
 #   - envoi    = mail du dossier Elements envoyes dont l'objet commence par la colonne SujetN
-#                (variables resolues) et adresse au contact
+#                (variables resolues) et adresse au contact ; pour une campagne reprise d'un collegue, aussi
+#                ses mails recus en copie, et les dates d'historique.json (mails cites dans le fil)
 #   - brouillon = idem dans le dossier Brouillons
 #   - reponse  = mail recu (Boite de reception ou un de ses sous-dossiers) de l'adresse du contact,
 #                APRES le 1er envoi ; les reponses automatiques (absence...) ne comptent pas
@@ -105,7 +106,12 @@ $prefixes = @(foreach ($dossier in $dossiers) {
 }) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
 
 Write-Host "Lecture des Elements envoyes..."
-$envoyes = if ($prefixes) { Get-IndexParAdresse -Items (Get-ItemsParObjet -Folder $ns.GetDefaultFolder(5) -Prefixes $prefixes) -ChampDate "SentOn" } else { @{} }
+# campagnes reprises d'un collegue (Importer-Campagne.ps1) : ses mails recus en copie comptent comme envoyes
+$expediteurs = @(foreach ($dossier in $dossiers) { Get-ExpediteursAssocies $dossier.FullName }) | Select-Object -Unique
+$envoyes = if ($prefixes) {
+    Get-IndexParAdresse -Items (@(Get-ItemsParObjet -Folder $ns.GetDefaultFolder(5) -Prefixes $prefixes) +
+        @(Get-EnvoisAssocies -Namespace $ns -Prefixes $prefixes -Expediteurs $expediteurs)) -ChampDate "SentOn"
+} else { @{} }
 Write-Host "Lecture des Brouillons..."
 $brouillons = if ($prefixes) { Get-IndexParAdresse -Items (Get-ItemsParObjet -Folder $ns.GetDefaultFolder(16) -Prefixes $prefixes) -ChampDate "LastModificationTime" } else { @{} }
 Write-Host "Lecture des reponses (Boite de reception et sous-dossiers, $JoursHistorique derniers jours)..."
@@ -124,6 +130,7 @@ foreach ($dossier in $dossiers) {
     $delais[$dossier.Name] = $delai
     $issues = Get-Issues $dossier.FullName
     $perso = try { Get-TextesPersonnalises $dossier.FullName } catch { @{} }   # fichier abime : le suivi reste lisible
+    $historique = Get-HistoriqueImporte $dossier.FullName   # campagne reprise : mails absents de la boite (ex. Mail1 sans copie)
     $contacts = @(Import-Csv -Path (Join-Path $dossier.FullName "contacts.csv") -Delimiter ';' -Encoding UTF8)
     # etapes prevues dans la campagne : au moins un contact a un objet pour cette etape. Une etape que personne n'a
     # encore est "a rediger" (relance pas encore prete), pas une fin de sequence ; un objet vide sur un contact alors
@@ -144,6 +151,9 @@ foreach ($dossier in $dossiers) {
                 if ($n -gt 0 -and (-not $dates[$n] -or $m.Date -lt $dates[$n])) { $dates[$n] = $m.Date }
             }
         }
+        if ($email -and $historique.ContainsKey($email)) {
+            foreach ($n in @($historique[$email].Keys | Where-Object { $_ -is [int] })) { if (-not $dates[$n]) { $dates[$n] = $historique[$email][$n] } }
+        }
         $etapesBrouillon = @()
         if ($email -and $brouillons.ContainsKey($email)) {
             foreach ($m in $brouillons[$email]) {
@@ -163,6 +173,10 @@ foreach ($dossier in $dossiers) {
         if ($premierEnvoi -and $recus.ContainsKey($email) -and $mesAdresses -notcontains $email) {
             $reponse = $recus[$email] | Where-Object { $_.Date -gt $premierEnvoi } |
                 Sort-Object Date | Select-Object -First 1
+        }
+        # campagne reprise : le prospect a repondu au collegue (vu dans le fil a l'import), sans copie a l'utilisateur
+        if (-not $reponse -and $email -and $historique.ContainsKey($email) -and $historique[$email].ContainsKey("Reponse")) {
+            $reponse = [pscustomobject]@{ Date = $historique[$email]["Reponse"] }
         }
 
         $suivante = $derniere + 1

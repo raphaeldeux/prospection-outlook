@@ -50,6 +50,7 @@ import { Guide } from "@/Guide"
 import { Bibliotheque, type MailRepris } from "@/Bibliotheque"
 import { detailStatut, nomAffiche } from "@/lib/statut"
 import { NouvelleCampagne } from "@/NouvelleCampagne"
+import { ReprendreCampagne } from "@/ReprendreCampagne"
 import { SigneDeVie } from "@/SigneDeVie"
 import { Parametres } from "@/Parametres"
 import { dateCourte, lireNomCampagne } from "@/lib/campagne"
@@ -116,6 +117,7 @@ export default function App() {
   const [enCours, setEnCours] = useState<number | null>(null)
   const [journal, setJournal] = useState<{ titre: string; texte: string; ok: boolean } | null>(null)
   const [nouvelle, setNouvelle] = useState<string | null>(null)
+  const [reprise, setReprise] = useState(false)
   const [aRenommer, setARenommer] = useState<string | null>(null)
   // Glisser-déposer d'un contact sur une campagne de la barre de gauche
   const [glisse, setGlisse] = useState<ContactGlisse | null>(null)
@@ -578,7 +580,27 @@ export default function App() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <NouvelleCampagne ouvert={nouvelle !== null} onFermer={() => setNouvelle(null)} onCreer={(nom) => void valider(nom)} />
+      <NouvelleCampagne
+        ouvert={nouvelle !== null}
+        onFermer={() => setNouvelle(null)}
+        onCreer={(nom) => void valider(nom)}
+        onReprendre={() => {
+          setNouvelle(null)
+          setReprise(true)
+        }}
+      />
+      <ReprendreCampagne
+        ouvert={reprise}
+        onFermer={() => {
+          setReprise(false)
+          void actualiser()
+        }}
+        onCreee={(nom) => {
+          setReprise(false)
+          choisir(nom)
+          void actualiser()
+        }}
+      />
       <NouvelleCampagne
         ouvert={aRenommer !== null}
         actuel={aRenommer ?? undefined}

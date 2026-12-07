@@ -18,7 +18,14 @@ const interdits = /[\\/:*?"<>|]/
  * Création d'une campagne : mois, année et titre (dossier "AAAA-MM Titre").
  * Avec `actuel` (nom d'une campagne existante) : même formulaire, pré-rempli, pour la renommer.
  */
-export function NouvelleCampagne(props: { ouvert: boolean; onFermer: () => void; onCreer: (nom: string) => void; actuel?: string }) {
+export function NouvelleCampagne(props: {
+  ouvert: boolean
+  onFermer: () => void
+  onCreer: (nom: string) => void
+  actuel?: string
+  /** Création seulement : reprendre une campagne d'un collègue reçue en copie (ReprendreCampagne.tsx) */
+  onReprendre?: () => void
+}) {
   const renommage = !!props.actuel
   const [mois, setMois] = useState(() => new Date().getMonth() + 1)
   const [annee, setAnnee] = useState(() => String(new Date().getFullYear()))
@@ -86,6 +93,14 @@ export function NouvelleCampagne(props: { ouvert: boolean; onFermer: () => void;
             {valide && !inchange && (
               <p className="text-xs text-muted-foreground">
                 Elle apparaîtra comme « {titre.trim()} · {lireNomCampagne(nom).date} ».
+              </p>
+            )}
+            {!renommage && props.onReprendre && (
+              <p className="border-t pt-3 text-sm text-muted-foreground">
+                Un collègue a déjà commencé la campagne et tu étais en copie ?{" "}
+                <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={props.onReprendre}>
+                  Reprendre une campagne reçue en copie…
+                </button>
               </p>
             )}
           </div>

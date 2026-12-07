@@ -85,8 +85,13 @@ $ns = $outlook.GetNamespace("MAPI")
 # Outlook : bien plus rapide que de parcourir tout le dossier Elements envoyes pour chaque contact).
 # Les 4 etapes sont lues pour attribuer chaque mail a la bonne etape (prefixe le plus long).
 $prefixes = @(foreach ($c in $contacts) { foreach ($n in 1..4) { Resolve-Variables -Texte $c."Sujet$n" -Contact $c } })
-$sentItems = @(Get-ItemsParObjet -Folder $ns.GetDefaultFolder(5) -Prefixes $prefixes |
-    Sort-Object -Property SentOn -Descending)   # olFolderSentMail, plus recent en premier
+# Campagne reprise d'un collegue (Importer-Campagne.ps1) : ses mails recus en copie comptent comme envoyes ;
+# la relance repond alors au dernier mail du collegue (meme fil pour le prospect).
+$expediteurs = Get-ExpediteursAssocies $Campagne
+$sentItems = @(@(Get-ItemsParObjet -Folder $ns.GetDefaultFolder(5) -Prefixes $prefixes) +
+    @(Get-EnvoisAssocies -Namespace $ns -Prefixes $prefixes -Expediteurs $expediteurs) |
+    Sort-Object -Property SentOn -Descending)   # olFolderSentMail (+ mails des collegues), plus recent en premier
+$historique = Get-HistoriqueImporte $Campagne
 
 $draftItems = Get-ItemsParObjet -Folder $ns.GetDefaultFolder(16) -Prefixes $prefixes  # olFolderDrafts
 
@@ -154,7 +159,11 @@ for ($i = 0; $i -lt $contacts.Count; $i++) {
     }
 
     if (-not $dernierEnvoye) {
-        Write-Host "[$($contact.Nom)] aucun mail de l'etape precedente envoye - ignore."
+        if ($cle -and $historique.ContainsKey($cle)) {
+            Write-Host "[$($contact.Nom)] le dernier mail envoye (campagne reprise) n'est pas dans ta boite (pas en copie, archive ?) : impossible d'y repondre - ignore." -ForegroundColor Yellow
+        } else {
+            Write-Host "[$($contact.Nom)] aucun mail de l'etape precedente envoye - ignore."
+        }
         continue
     }
 
@@ -164,6 +173,10 @@ for ($i = 0; $i -lt $contacts.Count; $i++) {
     }
 
     # 2) reponse manuelle recue depuis ? -> si oui, on arrete la relance automatique pour ce contact
+    if ($cle -and $historique.ContainsKey($cle) -and $historique[$cle].ContainsKey("Reponse")) {
+        Write-Host "[$($contact.Nom)] a repondu le $($historique[$cle]['Reponse'].ToString('dd/MM/yyyy')) (campagne reprise, reponse vue dans le fil) - relance automatique STOPPEE (reprise humaine attendue)."
+        continue
+    }
     $reponseManuelle = $null
     foreach ($item in $inboxItems) {
         if ($item.Class -ne 43) { continue }
