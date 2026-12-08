@@ -39,13 +39,27 @@ function Open-Fenetre {
 
 function Update-RaccourciDossier {
     # Raccourci "Prospection Outlook" a la racine du dossier : recree s'il manque ou s'il pointe ailleurs (dossier
-    # deplace ou copie). Sans importance s'il echoue : l'application est deja lancee.
+    # deplace ou copie), et raccourcis casses du Bureau / menu Demarrer. Sans importance s'il echoue : l'application
+    # est deja lancee.
     try {
         $lien = Join-Path $racine "Prospection Outlook.lnk"
         $ok = $false
         if (Test-Path $lien) { $ok = (New-Object -ComObject WScript.Shell).CreateShortcut($lien).Arguments -like "*$PSScriptRoot\Application.ps1*" }
         if (-not $ok) { & (Join-Path $PSScriptRoot "Raccourci.ps1") -Lien $lien -Dossier $racine }
     } catch {}
+    # Raccourcis du Bureau et du menu Demarrer (crees par l'installeur) : repares s'ils pointent vers un dossier qui
+    # n'existe plus (dossier Prospection renomme ou deplace). Un raccourci supprime n'est pas recree, et un raccourci
+    # vers une autre installation encore presente est laisse tel quel.
+    foreach ($dossierLien in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))) {
+        try {
+            $lien = Join-Path $dossierLien "Prospection Outlook.lnk"
+            if (-not (Test-Path $lien)) { continue }
+            $m = [regex]::Match((New-Object -ComObject WScript.Shell).CreateShortcut($lien).Arguments, '-File\s+"([^"]+)"')
+            if ($m.Success -and -not (Test-Path $m.Groups[1].Value)) {
+                & (Join-Path $PSScriptRoot "Raccourci.ps1") -Lien $lien -Dossier $racine
+            }
+        } catch {}
+    }
 }
 
 function Show-Erreur([string]$Message) {
