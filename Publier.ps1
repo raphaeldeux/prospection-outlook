@@ -46,7 +46,7 @@ Write-Host "Release GitLab publiee : $($r._links.self)" -ForegroundColor Green
 if ($AussiGitHub) {
     $gh = Join-Path $env:LOCALAPPDATA "Programs\gh-2.104.0\bin\gh.exe"
     cmd /c "git push origin main $tag 2>&1" | Write-Host
-    & $gh release create $tag Installer.bat --verify-tag --title "Prospection Outlook $($tag.TrimStart('v'))" --notes-file $Notes
+    cmd /c "`"$gh`" release create $tag Installer.bat --verify-tag --title `"Prospection Outlook $($tag.TrimStart('v'))`" --notes-file `"$Notes`" 2>&1" | Write-Host
     if ($LASTEXITCODE) { throw "Echec de la release GitHub." }
     Write-Host "Release GitHub publiee aussi." -ForegroundColor Green
 }
