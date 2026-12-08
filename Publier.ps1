@@ -31,7 +31,7 @@ if (-not $jeton) { throw "Aucun jeton GitLab memorise : fais d'abord un 'git pus
 $h = @{ "PRIVATE-TOKEN" = $jeton }
 
 if (-not (git tag -l $tag)) { git tag $tag; Write-Host "Tag $tag cree sur $(git rev-parse --short HEAD)" }
-git push gitlab main $tag
+cmd /c "git push gitlab main $tag 2>&1" | Write-Host   # via cmd : PowerShell 5.1 prend la sortie de git (stderr) pour une erreur
 if ($LASTEXITCODE) { throw "Echec du push vers GitLab." }
 
 $corps = @{
@@ -45,7 +45,7 @@ Write-Host "Release GitLab publiee : $($r._links.self)" -ForegroundColor Green
 
 if ($AussiGitHub) {
     $gh = Join-Path $env:LOCALAPPDATA "Programs\gh-2.104.0\bin\gh.exe"
-    git push origin main $tag
+    cmd /c "git push origin main $tag 2>&1" | Write-Host
     & $gh release create $tag Installer.bat --verify-tag --title "Prospection Outlook $($tag.TrimStart('v'))" --notes-file $Notes
     if ($LASTEXITCODE) { throw "Echec de la release GitHub." }
     Write-Host "Release GitHub publiee aussi." -ForegroundColor Green
