@@ -547,7 +547,7 @@ export function Guide() {
               </li>
               <li>
                 Choisis l'<strong>issue</strong> : RDV obtenu, intéressé à suivre, à recontacter plus tard, pas intéressé,
-                mauvais interlocuteur, parti à la retraite, mauvais e-mail ou traité.
+                mauvais interlocuteur, parti à la retraite, parti de l'entreprise, mauvais e-mail ou traité.
               </li>
             </ol>
             <p>
