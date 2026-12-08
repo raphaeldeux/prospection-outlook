@@ -11,7 +11,8 @@
 #   PUT  /api/parametres -> enregistre les reglages de la campagne (delai avant relance)
 #   POST /api/ouvrir    -> ouvre le dossier de la campagne dans l'Explorateur
 #   POST /api/outlook-brouillons -> affiche le dossier Brouillons dans Outlook
-#   GET  /api/version   -> version installee / derniere version publiee (+ nouveautes) ; ?local=1 : sans GitHub
+#   GET  /api/version   -> version installee / derniere version publiee sur GitLab (+ nouveautes) ; ?local=1 : sans GitLab
+#   POST /api/jeton     -> verifie et enregistre (chiffre) le jeton GitLab personnel de l'utilisateur
 #   POST /api/mettre-a-jour -> lance la mise a jour (installeur) puis redemarre l'interface
 #   PUT  /api/issue     -> issue d'un contact (RDV, pas interesse...) dans issues.json
 #   POST /api/outlook-reponse -> ouvre dans Outlook le dernier mail recu d'un contact
@@ -90,7 +91,33 @@ function Invoke-ScriptEnfant {
 # sinon un nom de campagne qui en contient casserait la commande (ou y injecterait du code).
 function Q { param([string]$s) "'" + ($s -replace ("['" + [char]0x2018 + [char]0x2019 + [char]0x201A + [char]0x201B + "]"), '$0$0') + "'" }
 
-$depotGitHub = "raphaeldeux/prospection-outlook"
+# Depot GitLab Wavestone de l'outil (projet interne) et jeton personnel de l'utilisateur, chiffre par Windows
+# (DPAPI) ; le meme fichier est lu par l'installeur.
+$gitlab = "https://gitlab.wavestone-app.com"
+$apiGitLab = "$gitlab/api/v4/projects/2202"
+$fichierJeton = Join-Path $env:APPDATA "ProspectionOutlook\jeton-gitlab.txt"
+
+function Get-JetonGitLab {
+    if (-not (Test-Path $fichierJeton)) { return $null }
+    try {
+        $ss = ConvertTo-SecureString ([string](Get-Content $fichierJeton -TotalCount 1)).Trim()
+        return [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($ss))
+    } catch { return $null }
+}
+
+function Save-JetonGitLab {
+    # Verifie le jeton aupres de GitLab puis l'enregistre chiffre. Renvoie "ok", "refuse" ou "injoignable".
+    param([string]$Jeton)
+    try { Invoke-RestMethod $apiGitLab -Headers @{ "PRIVATE-TOKEN" = $Jeton } -TimeoutSec 15 | Out-Null }
+    catch {
+        $code = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
+        if ($code -in 401, 403, 404) { return "refuse" } else { return "injoignable" }
+    }
+    New-Item -ItemType Directory -Force (Split-Path $fichierJeton) | Out-Null
+    $chiffre = ConvertFrom-SecureString (ConvertTo-SecureString $Jeton -AsPlainText -Force)
+    [IO.File]::WriteAllText($fichierJeton, $chiffre, [Text.Encoding]::ASCII)
+    return "ok"
+}
 
 # Identifiant de ce demarrage du serveur : la page compare cette valeur avant et apres une mise a jour
 # pour savoir que le NOUVEAU serveur repond (et se recharger toute seule), meme si la version ne change pas.
@@ -98,8 +125,9 @@ $instance = "$PID-$([DateTime]::UtcNow.Ticks)"
 
 function Get-InfosVersion {
     # Version installee (version.txt : "<version> <date>") et derniere version publiee de l'outil : la
-    # derniere release GitHub (tag vX.Y.Z), seule version installee par l'installeur.
-    # -Locale : sans interroger GitHub (attente du redemarrage : evite la limite de 60 appels/heure de l'API)
+    # derniere release GitLab (tag vX.Y.Z), seule version installee par l'installeur.
+    # -Locale : sans interroger GitLab (attente du redemarrage)
+    # jeton : "absent" (jamais saisi), "refuse" (expire / revoque), "ok", ou $null (non verifie / injoignable)
     param([switch]$Locale)
     $installee = $null
     $fv = Join-Path $programme "version.txt"
@@ -107,15 +135,22 @@ function Get-InfosVersion {
         $l = ("" + (Get-Content $fv -TotalCount 1)).Trim().Split(" ")
         $installee = [ordered]@{ version = $l[0]; date = if ($l.Count -gt 1) { $l[1] } else { "" } }
     }
-    $publiee = $null; $release = $null
-    if (-not $Locale) { try {
-        $r = Invoke-RestMethod "https://api.github.com/repos/$depotGitHub/releases/latest" -TimeoutSec 10
-        $date = ([datetime]$r.published_at).ToLocalTime().ToString("dd/MM/yyyy")
-        $publiee = [ordered]@{ version = [string]$r.tag_name; date = $date }
-        $release = [ordered]@{ nom = [string]$r.name; notes = [string]$r.body; url = [string]$r.html_url; date = $date }
-    } catch {} }
+    $publiee = $null; $release = $null; $etatJeton = $null
+    $j = Get-JetonGitLab
+    if (-not $j) { $etatJeton = "absent" }
+    elseif (-not $Locale) { try {
+        $r = @(Invoke-RestMethod "$apiGitLab/releases?order_by=released_at&sort=desc&per_page=1" -Headers @{ "PRIVATE-TOKEN" = $j } -TimeoutSec 10)[0]
+        $etatJeton = "ok"
+        if ($r -and $r.tag_name) {
+            $date = ([datetime]$r.released_at).ToLocalTime().ToString("dd/MM/yyyy")
+            $publiee = [ordered]@{ version = [string]$r.tag_name; date = $date }
+            $release = [ordered]@{ nom = [string]$r.name; notes = [string]$r.description; url = [string]$r._links.self; date = $date }
+        }
+    } catch {
+        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -in 401, 403) { $etatJeton = "refuse" }
+    } }
     $aJour = if ($installee -and $publiee) { $installee.version -eq $publiee.version } else { $null }
-    return [ordered]@{ installee = $installee; publiee = $publiee; aJour = $aJour; release = $release; dossier = $racine; instance = $instance }
+    return [ordered]@{ installee = $installee; publiee = $publiee; aJour = $aJour; release = $release; dossier = $racine; instance = $instance; jeton = $etatJeton }
 }
 
 # Script lance (dans une fenetre visible) pour mettre a jour depuis l'interface : arrete ce serveur et sa
@@ -519,7 +554,20 @@ try {
                     continue
                 }
 
+                if ($chemin -eq "/api/jeton" -and $req.HttpMethod -eq "POST") {
+                    # Jeton GitLab colle dans Parametres : verifie puis enregistre chiffre (jamais ecrit dans le journal)
+                    $jeton = ([string](Read-Corps $req).jeton).Trim()
+                    if ($jeton -notmatch '^[\w\-\.]{10,200}$') { Send-Json $ctx 400 @{ erreur = "Ce n'est pas un jeton GitLab valide." }; continue }
+                    $etat = Save-JetonGitLab $jeton
+                    if ($etat -eq "refuse") { Send-Json $ctx 400 @{ erreur = "GitLab refuse ce jeton (expire, revoque ou mal copie)." }; continue }
+                    if ($etat -eq "injoignable") { Send-Json $ctx 502 @{ erreur = "GitLab ne repond pas : verifie ta connexion (VPN ?)." }; continue }
+                    Write-Host "$(Get-Date -Format HH:mm:ss) Jeton GitLab enregistre."
+                    Send-Json $ctx 200 @{ ok = $true }
+                    continue
+                }
+
                 if ($chemin -eq "/api/mettre-a-jour" -and $req.HttpMethod -eq "POST") {
+                    if (-not (Get-JetonGitLab)) { Send-Json $ctx 400 @{ erreur = "Enregistre d'abord ton jeton GitLab." }; continue }
                     $installeur = Join-Path $programme "Installer ou mettre a jour.bat"
                     if (-not (Test-Path $installeur)) { Send-Json $ctx 404 @{ erreur = "Installeur introuvable dans le dossier de l'outil : retelecharge Installer.bat." }; continue }
                     $f = [IO.Path]::Combine($env:TEMP, "prospection-maj-$([guid]::NewGuid().ToString('N').Substring(0, 8)).ps1")

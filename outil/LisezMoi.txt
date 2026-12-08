@@ -11,7 +11,8 @@ Rien n'est JAMAIS envoye automatiquement : tu relis et tu envoies toi-meme depui
 Une icone pres de l'horloge permet de rouvrir ou de quitter l'application. Fermer la fenetre suffit :
 l'outil s'arrete seul quelques minutes plus tard.
 
-METTRE A JOUR : dans l'application, Parametres > Mettre a jour (connexion Internet requise).
+METTRE A JOUR : dans l'application, Parametres > Mettre a jour (acces au GitLab Wavestone et
+jeton GitLab personnel requis, demande une seule fois).
 Les campagnes ne sont jamais modifiees par la mise a jour.
 
 

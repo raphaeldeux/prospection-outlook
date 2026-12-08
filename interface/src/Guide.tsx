@@ -571,6 +571,12 @@ export function Guide() {
             <p>
               Seules les <strong>versions publiées</strong> (releases v1.7.0, v1.8.0…) sont installées, jamais un travail en cours.
             </p>
+            <p>
+              Les versions sont publiées sur le <strong>GitLab Wavestone</strong>. Pour les recevoir, l'outil a besoin d'un{" "}
+              <strong>jeton GitLab personnel en lecture seule</strong>, demandé une seule fois (à l'installation, ou dans Paramètres). Il est
+              enregistré chiffré, pour ton compte Windows seulement. Quand il expire, le badge « Mise à jour dispo » apparaît et Paramètres
+              propose d'en coller un nouveau.
+            </p>
           </Section>
 
           <Section id="faq" titre="Questions fréquentes">

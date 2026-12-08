@@ -194,10 +194,10 @@ export default function App() {
   }, [actualiser])
 
   // Vérifie si une mise à jour est disponible (pastille sur « Paramètres ») : au démarrage, puis toutes les heures
-  // et quand la fenêtre revient au premier plan (au plus une fois par quart d'heure). L'API GitHub sans compte est
-  // limitée à 60 appels par heure.
+  // et quand la fenêtre revient au premier plan (au plus une fois par quart d'heure). La pastille
+  // s'affiche aussi quand le jeton GitLab manque ou a expiré : sans lui, pas de mise à jour.
   const [majDispo, setMajDispo] = useState(false)
-  // Version installée, affichée à côté du nom de l'outil (lecture locale, sans attendre GitHub)
+  // Version installée, affichée à côté du nom de l'outil (lecture locale, sans attendre GitLab)
   const [versionInstallee, setVersionInstallee] = useState("")
   useEffect(() => {
     chargerVersion(true)
@@ -208,7 +208,7 @@ export default function App() {
       if (Date.now() - derniere < 15 * 60_000) return
       derniere = Date.now()
       chargerVersion()
-        .then((v) => v.aJour !== null && setMajDispo(!v.aJour))
+        .then((v) => setMajDispo(v.jeton === "absent" || v.jeton === "refuse" || v.aJour === false))
         .catch(() => {})
     }
     verifier()

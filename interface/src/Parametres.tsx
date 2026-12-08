@@ -1,9 +1,88 @@
 import { useEffect, useState } from "react"
-import { CheckCircle2Icon, DownloadIcon, ExternalLinkIcon, Loader2Icon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
+import { CheckCircle2Icon, DownloadIcon, ExternalLinkIcon, KeyRoundIcon, Loader2Icon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { chargerVersion, lancerMiseAJour, type InfosVersion } from "@/lib/api"
+import { Input } from "@/components/ui/input"
+import { chargerVersion, enregistrerJeton, lancerMiseAJour, type InfosVersion } from "@/lib/api"
+
+const pageJeton =
+  "https://gitlab.wavestone-app.com/-/user_settings/personal_access_tokens?name=Prospection%20Outlook&scopes=read_api,read_repository"
+
+/** Jeton GitLab personnel (lecture seule) : nécessaire pour vérifier et installer les mises à jour */
+function CarteJeton(props: { etat: InfosVersion["jeton"]; onEnregistre: () => void }) {
+  const [jeton, setJeton] = useState("")
+  const [envoi, setEnvoi] = useState(false)
+  const [ouverte, setOuverte] = useState(false)
+  const manquant = props.etat === "absent" || props.etat === "refuse"
+
+  async function enregistrer() {
+    setEnvoi(true)
+    try {
+      await enregistrerJeton(jeton.trim())
+      toast.success("Jeton GitLab enregistré")
+      setJeton("")
+      setOuverte(false)
+      props.onEnregistre()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setEnvoi(false)
+    }
+  }
+
+  if (!manquant && !ouverte) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <KeyRoundIcon className="size-4" />
+        {props.etat === "ok" ? "Connecté au GitLab Wavestone avec ton jeton personnel." : "Jeton GitLab enregistré."}
+        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setOuverte(true)}>
+          Changer de jeton
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
+      <p className="flex items-center gap-2 font-medium">
+        <KeyRoundIcon className="size-4" />
+        {props.etat === "refuse" ? "Ton jeton GitLab a expiré ou a été révoqué." : manquant ? "Connexion au GitLab Wavestone" : "Nouveau jeton GitLab"}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        Les versions de l'outil sont publiées sur le GitLab Wavestone. Pour les recevoir, crée un jeton personnel en lecture seule :
+        les droits <code>read_api</code> et <code>read_repository</code> sont déjà cochés sur{" "}
+        <a href={pageJeton} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+          cette page GitLab
+        </a>
+        . Choisis une date d'expiration, crée le jeton, puis colle-le ici. Il est enregistré chiffré, pour ton compte Windows seulement.
+      </p>
+      <form
+        className="flex flex-wrap gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void enregistrer()
+        }}
+      >
+        <Input
+          type="password"
+          autoComplete="off"
+          placeholder="glpat-…"
+          value={jeton}
+          onChange={(e) => setJeton(e.target.value)}
+          className="max-w-xs"
+        />
+        <Button type="submit" size="sm" disabled={envoi || jeton.trim().length < 10}>
+          {envoi && <Loader2Icon className="animate-spin" />} Enregistrer
+        </Button>
+        {!manquant && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setOuverte(false)}>
+            Annuler
+          </Button>
+        )}
+      </form>
+    </div>
+  )
+}
 
 /** Rend lisibles les notes de version (Markdown simple : titres, listes, gras, code) */
 function Notes({ texte }: { texte: string }) {
@@ -63,7 +142,7 @@ export function Parametres(props: { modifsEnCours: boolean }) {
     }
     // Le serveur s'arrête, l'installeur tourne, puis l'interface redémarre : dès que le NOUVEAU serveur
     // répond (identifiant de démarrage ou version différents), on recharge la page pour afficher la nouvelle version.
-    // Pas de comparaison avec la version annoncée : elle peut différer (format, GitHub injoignable, réinstallation).
+    // Pas de comparaison avec la version annoncée : elle peut différer (format, GitLab injoignable, réinstallation).
     const debut = Date.now()
     let serveurArrete = false
     await new Promise((r) => setTimeout(r, 3000))
@@ -135,9 +214,15 @@ export function Parametres(props: { modifsEnCours: boolean }) {
                 </div>
                 <div>
                   <span className="text-muted-foreground">Dernière version : </span>
-                  {v.publiee ? `du ${v.publiee.date} (${v.publiee.version})` : "impossible de vérifier (pas de connexion à GitHub ?)"}
+                  {v.publiee
+                    ? `du ${v.publiee.date} (${v.publiee.version})`
+                    : v.jeton === "absent" || v.jeton === "refuse"
+                      ? "jeton GitLab nécessaire (ci-dessous)"
+                      : "impossible de vérifier (pas de connexion au GitLab Wavestone ?)"}
                 </div>
               </div>
+
+              <CarteJeton etat={v.jeton} onEnregistre={verifier} />
 
               {v.aJour === true && (
                 <p className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400">
@@ -157,7 +242,7 @@ export function Parametres(props: { modifsEnCours: boolean }) {
                   </Button>
                 </div>
               )}
-              {v.aJour === null && v.publiee === null && (
+              {v.aJour === null && v.publiee === null && v.jeton !== "absent" && v.jeton !== "refuse" && (
                 <p className="flex items-center gap-2 text-sm text-amber-700 dark:text-amber-300">
                   <TriangleAlertIcon className="size-4" /> Vérification impossible pour l'instant. Réessaie plus tard.
                 </p>

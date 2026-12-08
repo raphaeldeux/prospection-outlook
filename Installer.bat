@@ -21,8 +21,14 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$depot     = "raphaeldeux/prospection-outlook"
+# Depot GitLab Wavestone (projet interne : chaque utilisateur se connecte avec un jeton personnel en lecture)
+$gitlab    = "https://gitlab.wavestone-app.com"
+$cheminDepot = "raphael.deux/prospection-outlook"
+$api       = "$gitlab/api/v4/projects/2202"
 $branche   = "main"
+# Jeton GitLab de l'utilisateur, chiffre par Windows (DPAPI : lisible seulement par ce compte sur ce poste).
+# Partage avec l'interface (Parametres > Mettre a jour).
+$fichierJeton = Join-Path $env:APPDATA "ProspectionOutlook\jeton-gitlab.txt"
 # Variables d'environnement facultatives (installation automatisee / tests) :
 #   PROSPECTION_DOSSIER        dossier d'installation (sinon : question)
 #   PROSPECTION_DEV            O ou N : outils de developpement (sinon : question)
@@ -40,27 +46,79 @@ function Ok    { param([string]$t) Write-Host "   OK  $t" -ForegroundColor Green
 function Info  { param([string]$t) Write-Host "       $t" }
 function Alerte { param([string]$t) Write-Host "   /!\ $t" -ForegroundColor Yellow }
 
+function Test-Jeton {
+    # "ok", "refuse" (jeton invalide ou expire) ou "injoignable" (pas de reseau / VPN)
+    param([string]$Jeton)
+    try { Invoke-RestMethod $api -Headers @{ "PRIVATE-TOKEN" = $Jeton } -TimeoutSec 15 | Out-Null; return "ok" }
+    catch {
+        $code = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
+        if ($code -in 401, 403, 404) { return "refuse" } else { return "injoignable" }
+    }
+}
+
+function Get-Jeton {
+    # Jeton GitLab memorise ; demande a l'utilisateur la premiere fois (ou s'il a expire). $null si abandon.
+    if ($script:jeton) { return $script:jeton }
+    if (Test-Path $fichierJeton) {
+        try {
+            $ss = ConvertTo-SecureString ([string](Get-Content $fichierJeton -TotalCount 1)).Trim()
+            $j = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($ss))
+            $t = Test-Jeton $j
+            if ($t -ne "refuse") { $script:jeton = $j; return $j }   # injoignable : on le garde, l'erreur viendra plus loin
+            Write-Host "Ton jeton GitLab n'est plus accepte (expire ?) : il faut en creer un nouveau." -ForegroundColor Yellow
+        } catch {}
+    }
+    $page = "$gitlab/-/user_settings/personal_access_tokens?name=Prospection%20Outlook&scopes=read_api,read_repository"
+    Write-Host ""
+    Write-Host "== Connexion au GitLab Wavestone (une seule fois)" -ForegroundColor Cyan
+    Write-Host "       L'outil est publie sur $gitlab : il faut un jeton personnel en lecture seule."
+    Write-Host "       1. La page de creation du jeton s'ouvre dans ton navigateur (connecte-toi si besoin)."
+    Write-Host "       2. Les droits read_api et read_repository sont deja coches : choisis une date d'expiration"
+    Write-Host "          (jusqu'a un an) puis clique sur 'Create token' (ou 'Creer un jeton')."
+    Write-Host "       3. Copie le jeton affiche et colle-le ici (clic droit), puis Entree."
+    Write-Host "       Le jeton est enregistre chiffre, pour ton compte Windows seulement."
+    try { Start-Process $page } catch { Write-Host "       Page : $page" }
+    for ($essai = 1; $essai -le 3; $essai++) {
+        $ss = Read-Host "       Jeton GitLab" -AsSecureString
+        $j = ([Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($ss))).Trim()
+        if (-not $j) { continue }
+        $t = Test-Jeton $j
+        if ($t -eq "ok") {
+            New-Item -ItemType Directory -Force (Split-Path $fichierJeton) | Out-Null
+            $chiffre = ConvertFrom-SecureString (ConvertTo-SecureString $j -AsPlainText -Force)
+            [IO.File]::WriteAllText($fichierJeton, $chiffre, [Text.Encoding]::ASCII)
+            Write-Host "   OK  Jeton GitLab enregistre" -ForegroundColor Green
+            $script:jeton = $j
+            return $j
+        }
+        if ($t -eq "injoignable") { Write-Host "   /!\ GitLab ne repond pas : verifie ta connexion (VPN ?)." -ForegroundColor Yellow; return $null }
+        Write-Host "   /!\ Jeton refuse par GitLab, reessaie." -ForegroundColor Yellow
+    }
+    return $null
+}
+
 function Get-VersionPubliee {
-    # Version publiee = derniere RELEASE GitHub (tag vX.Y.Z) : on installe ce tag, fige, et non la branche
-    # main, qui peut contenir des changements en cours. $null si hors ligne ou si aucune release n'existe.
+    # Version publiee = derniere RELEASE GitLab (tag vX.Y.Z) : on installe ce tag, fige, et non la branche
+    # main, qui peut contenir des changements en cours. $null si hors ligne, sans jeton ou sans release.
     try {
-        $r = Invoke-RestMethod "https://api.github.com/repos/$depot/releases/latest" -TimeoutSec 15
-        if (-not $r.tag_name) { return $null }
+        $j = Get-Jeton
+        if (-not $j) { return $null }
+        $r = @(Invoke-RestMethod "$api/releases?order_by=released_at&sort=desc&per_page=1" -Headers @{ "PRIVATE-TOKEN" = $j } -TimeoutSec 15)[0]
+        if (-not $r -or -not $r.tag_name) { return $null }
         return [pscustomobject]@{
             Sha  = [string]$r.tag_name   # nom historique du champ : c'est desormais le tag de la release
-            Date = ([datetime]$r.published_at).ToLocalTime().ToString("dd/MM/yyyy")
+            Date = ([datetime]$r.released_at).ToLocalTime().ToString("dd/MM/yyyy")
             Ref  = [string]$r.tag_name
         }
     } catch { return $null }
 }
 
 function Get-Fichier {
-    # Telechargement dans un dossier temporaire neuf, propre a cette installation
-    param([string]$Url, [string]$Dossier)
-    $nom = [IO.Path]::GetFileName(([Uri]$Url).AbsolutePath)
-    if (-not $nom -or $nom -eq $branche) { $nom = "fichier.zip" }
-    $dest = Join-Path $Dossier $nom
-    Invoke-WebRequest -Uri $Url -OutFile $dest -UseBasicParsing
+    # Telechargement (API GitLab, avec le jeton) dans un dossier temporaire neuf, propre a cette installation
+    param([string]$Url, [string]$Dossier, [string]$Nom = "archive.zip")
+    $dest = Join-Path $Dossier $Nom
+    $h = @{}; if ($Url.StartsWith($gitlab)) { $h["PRIVATE-TOKEN"] = Get-Jeton }
+    Invoke-WebRequest -Uri $Url -OutFile $dest -UseBasicParsing -Headers $h
     return $dest
 }
 
@@ -74,16 +132,11 @@ function Get-Fichier {
 if ($env:PROSPECTION_SANS_AUTOMAJ -ne "1") {
     try {
         $marqueur = '##PS-' + 'DEBUT##'
-        # Installeur de la derniere release (pas de la branche main) : API GitHub (toujours a jour) ;
-        # en secours raw.githubusercontent.com (mis en cache ~5 min)
+        # Installeur de la derniere release (pas de la branche main), lu dans le depot GitLab
         $refInstalleur = $branche
         $derniere = Get-VersionPubliee
         if ($derniere) { $refInstalleur = $derniere.Ref }
-        try {
-            $distant = (Invoke-WebRequest "https://api.github.com/repos/$depot/contents/Installer.bat?ref=$refInstalleur" -Headers @{ Accept = "application/vnd.github.raw" } -UseBasicParsing -TimeoutSec 20).Content
-        } catch {
-            $distant = (Invoke-WebRequest "https://raw.githubusercontent.com/$depot/$refInstalleur/Installer.bat" -UseBasicParsing -TimeoutSec 20).Content
-        }
+        $distant = (Invoke-WebRequest "$api/repository/files/Installer.bat/raw?ref=$refInstalleur" -Headers @{ "PRIVATE-TOKEN" = (Get-Jeton) } -UseBasicParsing -TimeoutSec 20).Content
         if ($distant -is [byte[]]) { $distant = [Text.Encoding]::UTF8.GetString($distant) }
         $local = [IO.File]::ReadAllText($env:INSTALLEUR)
         $iD = $distant.IndexOf($marqueur); $iL = $local.IndexOf($marqueur)
@@ -98,7 +151,7 @@ if ($env:PROSPECTION_SANS_AUTOMAJ -ne "1") {
             return
         }
     } catch {
-        # hors ligne ou GitHub indisponible : on continue avec cette version
+        # hors ligne, sans jeton ou GitLab indisponible : on continue avec cette version
     }
 }
 
@@ -234,10 +287,12 @@ try {
         $zip = Join-Path $tmp "archive.zip"; Copy-Item $env:PROSPECTION_ARCHIVE $zip
         Alerte "Installation de l'archive locale $($env:PROSPECTION_ARCHIVE) (test)."
     } elseif ($publiee) {
-        $zip = Get-Fichier -Url "https://github.com/$depot/archive/refs/tags/$($publiee.Ref).zip" -Dossier $tmp
-    } else {
+        $zip = Get-Fichier -Url "$api/repository/archive.zip?sha=$($publiee.Ref)" -Dossier $tmp
+    } elseif (Get-Jeton) {
         Alerte "Aucune release trouvee : installation de la version en cours de developpement (branche $branche)."
-        $zip = Get-Fichier -Url "https://github.com/$depot/archive/refs/heads/$branche.zip" -Dossier $tmp
+        $zip = Get-Fichier -Url "$api/repository/archive.zip?sha=$branche" -Dossier $tmp
+    } else {
+        throw "Pas de jeton GitLab valide : impossible de telecharger l'outil."
     }
     $extrait = Join-Path $tmp "extrait"
     Expand-Archive -Path $zip -DestinationPath $extrait
@@ -299,7 +354,7 @@ try {
             Ok "Node.js $($lts.version) deja present"
         } else {
             Info "Telechargement de Node.js $($lts.version) (environ 40 Mo)..."
-            $zipNode = Get-Fichier -Url "https://nodejs.org/dist/$($lts.version)/$nomNode.zip" -Dossier $tmp
+            $zipNode = Get-Fichier -Url "https://nodejs.org/dist/$($lts.version)/$nomNode.zip" -Dossier $tmp -Nom "$nomNode.zip"
             $sommes = (Invoke-WebRequest "https://nodejs.org/dist/$($lts.version)/SHASUMS256.txt" -UseBasicParsing).Content
             if ($sommes -is [byte[]]) { $sommes = [Text.Encoding]::UTF8.GetString($sommes) }
             $attendu = (($sommes -split "`n") | Where-Object { $_ -match " $nomNode\.zip\s*$" }) -replace '\s.*', ''
@@ -316,7 +371,7 @@ try {
             Ok "Code source deja present : $dossierSource (non modifie)"
         } else {
             if (Get-Command git -ErrorAction SilentlyContinue) {
-                & git clone --quiet "https://github.com/$depot.git" $dossierSource
+                & git clone --quiet "$gitlab/$cheminDepot.git" $dossierSource
                 if ($LASTEXITCODE -ne 0) { throw "Echec du clonage du depot." }
                 Ok "Depot clone dans $dossierSource"
             } else {
@@ -360,7 +415,7 @@ try {
 } catch {
     Write-Host ""
     Write-Host "ERREUR : $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "Rien n'a ete supprime. Verifie ta connexion Internet puis relance l'installation."
+    Write-Host "Rien n'a ete supprime. Verifie ta connexion (VPN Wavestone ?) et ton jeton GitLab, puis relance l'installation."
     if ($tmp) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     exit 1
 }

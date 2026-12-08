@@ -255,11 +255,18 @@ export type InfosVersion = {
   dossier: string
   /** Identifiant du démarrage du serveur : change quand le serveur redémarre */
   instance?: string
+  /** Jeton GitLab : absent (jamais saisi), refuse (expiré ou révoqué), ok, ou null (non vérifié, GitLab injoignable) */
+  jeton?: "absent" | "refuse" | "ok" | null
 }
 
-/** Version installée et dernière version publiée (null si GitHub injoignable). locale : sans interroger GitHub */
+/** Version installée et dernière version publiée (null si GitLab injoignable ou sans jeton). locale : sans interroger GitLab */
 export async function chargerVersion(locale = false): Promise<InfosVersion> {
   return lire<InfosVersion>(await fetch(locale ? "/api/version?local=1" : "/api/version", { headers: entetes }))
+}
+
+/** Vérifie le jeton GitLab personnel auprès de GitLab puis l'enregistre (chiffré pour ce compte Windows) */
+export async function enregistrerJeton(jeton: string) {
+  return lire<{ ok: boolean }>(await fetch("/api/jeton", { method: "POST", headers: entetes, body: JSON.stringify({ jeton }) }))
 }
 
 /** Lance la mise à jour : le serveur s'arrête, l'installeur tourne, puis l'interface redémarre */

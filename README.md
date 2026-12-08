@@ -37,8 +37,8 @@ Les relances s'arrêtent d'elles-mêmes pour un contact qui a répondu. Les rép
 
 Prérequis : Windows et **Outlook classique** (pas le « nouvel Outlook »), avec une signature par défaut. Rien d'autre : l'outil est **portable**. Il ne demande ni droits administrateur ni installation dans Windows, et n'a pas besoin de Node.js pour fonctionner.
 
-1. Télécharge **[Installer.bat](https://github.com/raphaeldeux/prospection-outlook/releases/latest/download/Installer.bat)**.
-2. Double-clique dessus. Si Windows affiche « Windows a protégé votre ordinateur », clique sur *Informations complémentaires* puis *Exécuter quand même*.
+1. Télécharge **[Installer.bat](https://gitlab.wavestone-app.com/raphael.deux/prospection-outlook/-/raw/main/Installer.bat?inline=false)** (connecté au GitLab Wavestone).
+2. Double-clique dessus. La première fois, il ouvre la page GitLab de création d'un **jeton personnel en lecture seule** (droits `read_api` et `read_repository` déjà cochés) : crée-le et colle-le dans la fenêtre. Il est enregistré chiffré pour ton compte Windows (`%APPDATA%\ProspectionOutlook`) et sert aussi aux mises à jour. Si Windows affiche « Windows a protégé votre ordinateur », clique sur *Informations complémentaires* puis *Exécuter quand même*.
 3. Accepte le dossier proposé (`Documents\Prospection`) ou indiques-en un autre. Réponds **N** à la question sur les outils de développement.
 4. Ouvre Outlook, puis double-clique **Prospection Outlook** (l'icône enveloppe, sur le Bureau ou dans ton dossier Prospection). L'outil s'ouvre dans **sa propre fenêtre**, sans fenêtre noire. Une **icône près de l'horloge** permet de le rouvrir ou de le quitter. Fermer la fenêtre suffit : l'outil s'arrête seul quelques minutes plus tard.
 5. Clique sur **Guide d'utilisation**, en bas à gauche de l'interface.
@@ -46,7 +46,7 @@ Prérequis : Windows et **Outlook classique** (pas le « nouvel Outlook »), ave
 L'installeur :
 
 - vérifie les prérequis : Outlook classique et signature ;
-- télécharge la **dernière version publiée** (la dernière [Release](https://github.com/raphaeldeux/prospection-outlook/releases)), jamais un travail en cours ;
+- télécharge la **dernière version publiée** (la dernière [Release](https://gitlab.wavestone-app.com/raphael.deux/prospection-outlook/-/releases)), jamais un travail en cours ;
 - la copie dans ton dossier ;
 - crée le raccourci **Prospection Outlook** dans le dossier, sur le Bureau et dans le menu Démarrer.
 
@@ -61,11 +61,13 @@ Programme\            l'outil lui-même : rien à ouvrir ni à modifier
 
 **Mettre à jour** : dans l'interface, **Paramètres → Mettre à jour**. La page se recharge toute seule sur la nouvelle version. Tu peux aussi relancer un `Installer.bat` fraîchement téléchargé (ou `Programme\Installer ou mettre a jour.bat`) : il retrouve tout seul ton dossier d'installation, même s'il ne s'agit pas du dossier par défaut. Tes campagnes, dans `Campagnes\`, ne sont jamais modifiées : seul le dossier `Programme\` est remplacé. Un dossier installé avec la version 1.11 ou une version antérieure est rangé automatiquement à la mise à jour.
 
-**Sans l'installeur** : clique sur *Code > Download ZIP*, copie le contenu du dossier `outil` où tu veux, puis lance une fois `Programme\Interface.bat` : il crée le raccourci **Prospection Outlook**.
+Le jeton expiré ou perdu se remplace dans **Paramètres** (ou en relançant l'installeur).
+
+**Sans l'installeur** : télécharge l'archive du dépôt (*Code > zip* sur GitLab), copie le contenu du dossier `outil` où tu veux, puis lance une fois `Programme\Interface.bat` : il crée le raccourci **Prospection Outlook**.
 
 ## Confidentialité
 
-Tes campagnes (contacts, textes) restent sur ton poste, dans `Campagnes\`. L'interface ne fonctionne qu'en local (`http://localhost:8765`), et aucune donnée n'est envoyée ailleurs. La seule connexion sortante consulte GitHub pour connaître la dernière version publiée. Ne publie jamais ton dossier `Campagnes\` : le `.gitignore` du dépôt l'exclut.
+Tes campagnes (contacts, textes) restent sur ton poste, dans `Campagnes\`. L'interface ne fonctionne qu'en local (`http://localhost:8765`), et aucune donnée n'est envoyée ailleurs. La seule connexion sortante consulte le GitLab Wavestone (`gitlab.wavestone-app.com`) pour connaître et télécharger la dernière version publiée : le code et ses versions restent hébergés chez Wavestone. Ne publie jamais ton dossier `Campagnes\` : le `.gitignore` du dépôt l'exclut.
 
 Chaque campagne est un dossier de `Campagnes\` :
 
@@ -80,7 +82,8 @@ parametres.json           délai avant relance et objets communs des 4 mails
 ## Organisation du dépôt
 
 ```
-Installer.bat           installeur / mise à jour portable (fichier autonome, publié dans les Releases)
+Installer.bat           installeur / mise à jour portable (fichier autonome, lien joint à chaque release)
+Publier.ps1             publie une version (tag + release GitLab)
 outil/                  ce que les utilisateurs copient (prêt à l'emploi)
   LisezMoi.txt
   Programme/            l'outil (le raccourci « Prospection Outlook » est créé à côté à l'installation)
@@ -122,11 +125,13 @@ powershell -File Deployer.ps1 -Cible "C:\chemin\vers\ton\dossier\Prospection"
 Les utilisateurs n'installent que les **Releases** : un commit sur `main` ne leur parvient qu'à la publication de la release suivante.
 
 1. Compile l'interface (`npm run build`), commite et pousse sur `main`.
-2. Crée la release avec un tag `vX.Y.Z` et des notes de version lisibles par les utilisateurs : elles s'affichent dans la page Paramètres de l'interface.
-3. **Joins `Installer.bat` à la release** : le lien de téléchargement de ce README (`releases/latest/download/Installer.bat`) pointe sur le fichier joint de la dernière release.
+2. Écris les notes de version (`notes.md`), lisibles par les utilisateurs : elles s'affichent dans la page Paramètres de l'interface.
+3. Lance `Publier.ps1` : il crée le tag `vX.Y.Z`, pousse sur GitLab et crée la release avec un lien vers `Installer.bat`. Il utilise le jeton GitLab (droit `api`) mémorisé par Git Credential Manager lors d'un `git push`.
 
 ```bat
-gh release create vX.Y.Z Installer.bat --target main --title "Prospection Outlook X.Y.Z" --notes-file notes.md
+powershell -File Publier.ps1 -Version X.Y.Z -Notes notes.md
 ```
+
+Le dépôt de référence est `https://gitlab.wavestone-app.com/raphael.deux/prospection-outlook` (remote `gitlab`). L'ancien dépôt GitHub sert seulement pendant la transition : `-AussiGitHub` y publie aussi la release, pour que les installations encore réglées sur GitHub reçoivent la version qui les fait passer à GitLab.
 
 Pense à mettre à jour le guide intégré (`interface/src/Guide.tsx`) quand un comportement change.
